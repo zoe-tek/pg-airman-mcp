@@ -23,12 +23,11 @@ def event_loop_policy():
 @pytest.fixture(
     scope="class",
     params=[
-        "postgres:13",
-        "postgres:14",
-        "postgres:15",
-        "postgres:16",
-        "postgres:17",
-        "postgres:18",
+        "postgres:15.20",
+        "postgres:16.16",
+        "postgres:17.12",
+        "postgres:18.7",
+        "postgres:19.0",
     ],
 )
 def test_postgres_connection_string(request) -> Generator[tuple[str, str], None, None]:

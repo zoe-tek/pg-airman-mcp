@@ -33,7 +33,6 @@ htmlcov/
 # Documentation and metadata (keep README.md — required by pyproject.toml)
 CHANGELOG.md
 CONTRIBUTING.md
-LICENSE
 personal/
 
 # Docker (prevent recursive builds)

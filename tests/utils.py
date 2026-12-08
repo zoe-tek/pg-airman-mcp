@@ -19,6 +19,8 @@ def create_postgres_container(version: str) -> Generator[tuple[str, str], None, 
         client = docker.from_env()
         client.ping()
     except (docker_errors.DockerException, ConnectionError):
+        if os.environ.get("CI"):
+            pytest.fail("Docker is required for integration tests in CI")
         pytest.skip("Docker is not available")
 
     # Extract PostgreSQL version number
@@ -46,20 +48,20 @@ def create_postgres_container(version: str) -> Generator[tuple[str, str], None, 
             dockerfile_path = current_dir / "Dockerfile.postgres-hypopg"
             if not dockerfile_path.exists():
                 logger.error(f"Dockerfile not found at {dockerfile_path}")
-                pytest.skip(f"Required Dockerfile not found: {dockerfile_path}")
+                pytest.fail(f"Required Dockerfile not found: {dockerfile_path}")
 
             # Build the image
             client.images.build(
                 path=str(current_dir),
                 dockerfile="Dockerfile.postgres-hypopg",
-                buildargs={"PG_VERSION": pg_version, "PG_MAJOR": pg_version},
+                buildargs={"PG_VERSION": pg_version},
                 tag=custom_image_name,
                 rm=True,
             )
             logger.info(f"Successfully built image {custom_image_name}")
         except Exception as e:
             logger.error(f"Failed to build Docker image: {e}")
-            pytest.skip(f"Failed to build Docker image: {e}")
+            pytest.fail(f"Failed to build Docker image: {e}")
 
     postgres_password = "test_password"
     postgres_db = "test_db"
@@ -100,12 +102,12 @@ def create_postgres_container(version: str) -> Generator[tuple[str, str], None, 
         if container.status != "running":
             logs = container.logs().decode("utf-8")
             logger.error(f"Container {container_name} failed to start. Logs:\n{logs}")
-            pytest.skip(f"PostgreSQL container failed to start: {logs[:500]}...")
+            pytest.fail(f"PostgreSQL container failed to start: {logs[:500]}...")
 
         # Get assigned port
         port_bindings = container.ports.get("5432/tcp")
         if not port_bindings:
-            pytest.skip("PostgreSQL container did not publish a port")
+            pytest.fail("PostgreSQL container did not publish a port")
         port = port_bindings[0]["HostPort"]
 
         # Wait for PostgreSQL to be ready
@@ -145,12 +147,11 @@ def create_postgres_container(version: str) -> Generator[tuple[str, str], None, 
             logger.error(
                 f"Timeout waiting for PostgreSQL. Container logs:\n{logs[-2000:]}"
             )
-            pytest.skip(f"Timeout waiting for PostgreSQL to start: {last_error}")
+            pytest.fail(f"Timeout waiting for PostgreSQL to start: {last_error}")
 
         connection_string = (
             f"postgresql://postgres:{postgres_password}@127.0.0.1:{port}/{postgres_db}"
         )
-        logger.info(f"PostgreSQL connection string: {connection_string}")
 
         yield connection_string, version
 

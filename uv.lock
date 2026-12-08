@@ -1372,7 +1372,7 @@ wheels = [
 
 [[package]]
 name = "pg-airman-mcp"
-version = "1.1.1"
+version = "1.1.2rc1"
 source = { editable = "." }
 dependencies = [
     { name = "attrs" },
@@ -1383,7 +1383,6 @@ dependencies = [
     { name = "psycopg", extra = ["c"] },
     { name = "psycopg-pool" },
     { name = "pyjwt", extra = ["crypto"] },
-    { name = "pytest-cov" },
     { name = "python-dotenv" },
 ]
 
@@ -1393,6 +1392,7 @@ dev = [
     { name = "pyright" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
+    { name = "pytest-cov" },
     { name = "respx" },
     { name = "ruff" },
 ]
@@ -1407,7 +1407,6 @@ requires-dist = [
     { name = "psycopg", extras = ["c"], specifier = ">=3.2.8" },
     { name = "psycopg-pool", specifier = ">=3.2.6" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.12.1" },
-    { name = "pytest-cov", specifier = ">=7.0.0" },
     { name = "python-dotenv", specifier = ">=1.0.0" },
 ]
 
@@ -1417,6 +1416,7 @@ dev = [
     { name = "pyright", specifier = "==1.1.414" },
     { name = "pytest", specifier = ">=8.3.5" },
     { name = "pytest-asyncio", specifier = ">=0.26.0" },
+    { name = "pytest-cov", specifier = ">=7.0.0" },
     { name = "respx", specifier = ">=0.22.0" },
     { name = "ruff", specifier = "==0.17.6" },
 ]

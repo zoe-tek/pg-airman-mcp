@@ -29,7 +29,6 @@ replace_localhost() {
     # Replace localhost with Docker host
     if [[ -n "$docker_host" ]]; then
         local new_str="${input_str/localhost/$docker_host}"
-        echo "  Remapping: $input_str --> $new_str" >&2
         echo "$new_str"
         return 0
     fi
@@ -47,7 +46,6 @@ shift 1
 # Process remaining command-line arguments for postgres:// or postgresql:// URLs that contain localhost
 for arg in "$@"; do
     if [[ "$arg" == *"postgres"*"://"*"localhost"* ]]; then
-        echo "Found localhost in database connection: $arg" >&2
         if new_arg=$(replace_localhost "$arg"); then
             processed_args+=("$new_arg")
         else
@@ -70,7 +68,6 @@ fi
 
 # Check and replace localhost in AIRMAN_MCP_DATABASE_URL if it exists
 if [[ -n "$AIRMAN_MCP_DATABASE_URL" && "$AIRMAN_MCP_DATABASE_URL" == *"postgres"*"://"*"localhost"* ]]; then
-    echo "Found localhost in AIRMAN_MCP_DATABASE_URL: $AIRMAN_MCP_DATABASE_URL" >&2
     if new_uri=$(replace_localhost "$AIRMAN_MCP_DATABASE_URL"); then
         export AIRMAN_MCP_DATABASE_URL="$new_uri"
     fi
@@ -127,22 +124,5 @@ if [[ "$has_streamable_http" == true ]] && [[ "$has_streamable_http_port" == fal
     processed_args+=("--streamable-http-port=8080")
 fi
 
-echo "----------------" >&2
-echo "Executing MCP server command:" >&2
-echo "${processed_args[@]}" >&2
-echo "----------------" >&2
-
-# Execute the command with the processed arguments
-"${processed_args[@]}"
-
-# Capture exit code from the Python process
-exit_code=$?
-
-# If the Python process failed, print additional debug info
-if [ $exit_code -ne 0 ]; then
-    echo "ERROR: Command failed with exit code $exit_code" >&2
-    echo "Command was: ${processed_args[@]}" >&2
-fi
-
-# Return the exit code from the Python process
-exit $exit_code
+# Forward signals and propagate the server exit status without logging arguments.
+exec "${processed_args[@]}"
