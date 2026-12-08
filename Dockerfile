@@ -9,9 +9,21 @@ COPY pyproject.toml uv.lock README.md LICENSE ./
 COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-editable
 
-FROM ${PYTHON_IMAGE}
+FROM registry.access.redhat.com/ubi10/ubi-micro@sha256:2ad0f98cb13160c4773c945ef93f88b25831c7f27cd3780d72a7e78b210ea72b AS micro
+FROM ${PYTHON_IMAGE} AS runtime-root
 USER 0
-RUN microdnf update -y && microdnf install -y --setopt=install_weak_deps=0 python3 libpq iputils && microdnf clean all
+COPY --from=micro / /runtime/
+# Install and update RPMs in the micro root, retaining its RPM database for RHACS.
+RUN set -- --installroot=/runtime --releasever=10 --noplugins \
+      --config=/etc/dnf/dnf.conf --setopt=cachedir=/var/cache/dnf \
+      --setopt=reposdir=/etc/yum.repos.d --setopt=varsdir=/etc/dnf/vars \
+      --setopt=install_weak_deps=0 --setopt=tsflags=nodocs; \
+    microdnf "$@" install -y bash ca-certificates python3 libpq iputils \
+    && microdnf "$@" update -y \
+    && microdnf "$@" clean all
+
+FROM scratch
+COPY --from=runtime-root /runtime/ /
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 COPY --chmod=755 docker-entrypoint.sh /app/
