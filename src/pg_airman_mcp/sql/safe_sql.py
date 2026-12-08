@@ -643,6 +643,11 @@ class SafeSqlDriver(SqlDriver):
         "aidb.search_semantic_aliases",
     }
 
+    # A field name is one identifier, even when its spelling contains a dot.
+    ALLOWED_FIELD_FUNCTIONS: ClassVar[frozenset[str]] = frozenset(
+        name for name in ALLOWED_FUNCTIONS if "." not in name
+    )
+
     ALLOWED_NODE_TYPES: ClassVar[set[type]] = ALLOWED_STMT_TYPES | {
         # Basic SELECT components
         ResTarget,
@@ -769,11 +774,17 @@ class SafeSqlDriver(SqlDriver):
 
         if isinstance(node, A_Indirection):
             for item in node.indirection or ():
-                if isinstance(item, String) and item.sval not in self.ALLOWED_FUNCTIONS:
+                if (
+                    isinstance(item, String)
+                    and item.sval not in self.ALLOWED_FIELD_FUNCTIONS
+                ):
                     fields.fields.add(str(item.sval))
         if isinstance(node, ColumnRef) and node.fields and len(node.fields) >= 2:
             last = node.fields[-1]
-            if isinstance(last, String) and last.sval not in self.ALLOWED_FUNCTIONS:
+            if (
+                isinstance(last, String)
+                and last.sval not in self.ALLOWED_FIELD_FUNCTIONS
+            ):
                 fields.columns.add(str(last.sval))
         if isinstance(node, RangeFunction):
             fields.has_range_function = True

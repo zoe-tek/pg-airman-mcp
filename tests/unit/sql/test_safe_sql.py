@@ -729,6 +729,7 @@ async def test_restricted_field_catalog_check(safe_driver, mock_sql_driver):
     await safe_driver.execute_query("SELECT p.label FROM products AS p")
     fields = mock_sql_driver.execute_query.await_args.kwargs["restricted_fields"]
     assert fields.columns == {"label"}
+    assert "aidb.get_metadata" not in safe_driver.ALLOWED_FIELD_FUNCTIONS
     cursor = AsyncMock()
     cursor.fetchone.return_value = None
     await fields.check(cursor)
