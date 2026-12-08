@@ -2,7 +2,7 @@
 
 The candidate is a PostgreSQL client. Operator compatibility here covers a client connecting to an operator-managed database Service with the application Secret and the operator-issued CA. It does not grant the MCP server Kubernetes API permissions.
 
-## Compatibility evidence for the initial candidate image, 2026-12-08
+## Compatibility evidence, 2026-12-08
 
 | Environment | Database releases exercised | Result |
 | --- | --- | --- |
@@ -23,4 +23,4 @@ Trivy 0.77.0 reported zero matches on the earlier UBI 10 Minimal build. This mis
 
 ## Restricted SQL follow-up
 
-CVE-2026-85620 covers function validation in the FROM clause of the original Postgres MCP Pro. PG Airman already recursively validates those parser nodes. The follow-up tightens the SQL statement and function allowlists, checks ambiguous field references against the function catalog, and applies UTF-8 and standard SQL string parsing within each restricted read-only transaction. The dedicated metadata comment tool retains its existing opt-in or opt-out setting. The compatibility and scan results above describe the earlier image.
+CVE-2026-85620 covers function validation in the FROM clause of the original Postgres MCP Pro. PG Airman already recursively validates those parser nodes. The follow-up tightens the SQL statement and function allowlists, checks ambiguous field references against the function catalog, and applies UTF-8 and standard SQL string parsing within each restricted read-only transaction. The dedicated metadata comment tool continues to honor `ALLOW_COMMENT_IN_RESTRICTED`. The linux/amd64 image built from source commit `883001332a8a491ff439eebdb73a6bacfef77476` passed the PostgreSQL and operator tests above. Its Grype scan returned the same severity counts as the initial candidate.
