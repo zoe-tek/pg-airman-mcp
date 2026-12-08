@@ -21,18 +21,13 @@ from pglast.ast import (
     BoolExpr,
     CaseExpr,
     CaseWhen,
-    ClosePortalStmt,
     CoalesceExpr,
     CollateClause,
     ColumnRef,
     CommentStmt,
     CommonTableExpr,
-    CreateExtensionStmt,
-    DeallocateStmt,
-    DeclareCursorStmt,
     DefElem,
     ExplainStmt,
-    FetchStmt,
     Float,
     FromExpr,
     FuncCall,
@@ -43,10 +38,8 @@ from pglast.ast import (
     MinMaxExpr,
     NamedArgExpr,
     Node,
-    NotifyStmt,
     NullTest,
     ParamRef,
-    PrepareStmt,
     RangeFunction,
     RangeSubselect,
     RangeTableFunc,
@@ -69,7 +62,6 @@ from pglast.ast import (
     TargetEntry,
     TypeCast,
     TypeName,
-    VacuumStmt,
     VariableShowStmt,
     WindowClause,
     WindowDef,
@@ -79,7 +71,7 @@ from pglast.ast import (
 from pglast.enums import A_Expr_Kind
 from psycopg.sql import SQL, Composable, Literal
 
-from .sql_driver import SqlDriver
+from .sql_driver import RestrictedFields, SqlDriver
 
 logger = logging.getLogger(__name__)
 
@@ -87,39 +79,21 @@ logger = logging.getLogger(__name__)
 class SafeSqlDriver(SqlDriver):
     """
     A wrapper around any SqlDriver that only allows
-    SELECT, ANALYZE, VACUUM, EXPLAIN SELECT, and SHOW queries.
+    SELECT, EXPLAIN SELECT, and SHOW queries.
 
     Uses pglast to parse and validate SQL statements before execution.
     All other statement types (DDL, DML etc) are rejected.
     Performs deep validation of the query tree to prevent unsafe operations.
     """
 
-    # Pattern to match pg_catalog schema qualification
-    PG_CATALOG_PATTERN = re.compile(r"^pg_catalog\.(.+)$")
     # Pattern to validate LIKE expressions
     # must either start with % or end with %, but not both
     LIKE_PATTERN = re.compile(r"^[^%]+%$")
 
     ALLOWED_STMT_TYPES: ClassVar[set[type]] = {
-        SelectStmt,  # Regular SELECT
-        ExplainStmt,  # EXPLAIN SELECT
-        CreateExtensionStmt,  # CREATE EXTENSION
-        VariableShowStmt,  # SHOW statements
-        VacuumStmt,  # VACUUM and ANALYZE statements
-        PrepareStmt,  # PREPARE statement (for prepared queries)
-        # ExecuteStmt,  # EXECUTE statement (for prepared queries)
-        DeallocateStmt,  # DEALLOCATE statement (for prepared queries)
-        # CopyStmt,  # COPY TO (for exporting query results - will be validated
-        # to ensure COPY FROM is not allowed)
-        # DiscardStmt,  # DISCARD (for discarding client-side caches)
-        DeclareCursorStmt,  # DECLARE CURSOR (for cursor operations)
-        ClosePortalStmt,  # CLOSE (for closing cursors)
-        FetchStmt,  # FETCH (for retrieving cursor results)
-        CommentStmt,  # COMMENT ON statements (metadata only)
-        # CheckPointStmt,  # CHECKPOINT (read-only administrative command)
-        # ListenStmt,  # LISTEN (notification system)
-        # UnlistenStmt,  # UNLISTEN (notification system)
-        # VariableSetStmt,  # SET (for session variables - will be validated)
+        SelectStmt,
+        ExplainStmt,
+        VariableShowStmt,
     }
 
     ALLOWED_FUNCTIONS: ClassVar[set[str]] = {
@@ -167,7 +141,6 @@ class SafeSqlDriver(SqlDriver):
         "random_normal",
         "round",
         "scale",
-        "setseed",
         "sign",
         "sqrt",
         "trim_scale",
@@ -505,7 +478,6 @@ class SafeSqlDriver(SqlDriver):
         "pg_settings_get_flags",  # Exposes configuration details
         "pg_options_to_table",  # Exposes internal storage options
         # Transaction/WAL Information
-        "pg_current_xact_id",  # Exposes transaction details
         "pg_current_snapshot",  # Exposes transaction snapshots
         "pg_snapshot_xip",  # Exposes in-progress transactions
         "pg_xact_commit_timestamp",  # Transaction timestamp details
@@ -515,8 +487,6 @@ class SafeSqlDriver(SqlDriver):
         "pg_control_init",  # Cluster initialization state
         "pg_control_recovery",  # Recovery state
         # WAL Functions
-        "pg_available_wal_summaries",  # WAL summary information
-        "pg_wal_summary_contents",  # WAL contents
         "pg_get_wal_summarizer_state",  # WAL summarizer state
         # Network Information
         "inet_client_addr",  # Client network details
@@ -591,8 +561,6 @@ class SafeSqlDriver(SqlDriver):
         "ts_parse",
         "ts_rank",
         "ts_rank_cd",
-        "ts_rewrite",
-        "ts_stat",
         "ts_token_type",
         "tsvector_to_array",
         "websearch_to_tsquery",
@@ -699,8 +667,6 @@ class SafeSqlDriver(SqlDriver):
         DefElem,
         # SHOW components
         VariableShowStmt,
-        # VACUUM and ANALYZE components
-        VacuumStmt,
         # Sorting/grouping
         SortBy,
         SortGroupClause,
@@ -751,129 +717,6 @@ class SafeSqlDriver(SqlDriver):
         TargetEntry,
         # Additional expression types
         ScalarArrayOpExpr,  # ARRAY[...] @> or <@ operators
-        NotifyStmt,  # NOTIFY command
-    }
-
-    ALLOWED_EXTENSIONS: ClassVar[set[str]] = {
-        # Core PostgreSQL extensions
-        "hypopg",
-        "pg_stat_statements",
-        "pg_trgm",
-        "btree_gin",
-        "btree_gist",
-        "earthdistance",
-        "cube",
-        "fuzzystrmatch",
-        "intarray",
-        "pgcrypto",
-        "hstore",
-        "ltree",
-        "xml2",
-        "tablefunc",
-        "tsm_system_rows",
-        "tsm_system_time",
-        "unaccent",
-        "uuid-ossp",
-        # Common extensions
-        "adminpack",
-        "amcheck",
-        "bloom",
-        "citext",
-        "dict_int",
-        "dict_xsyn",
-        "file_fdw",
-        "intagg",
-        "isn",
-        "lo",
-        "pg_buffercache",
-        "pg_freespacemap",
-        "pg_prewarm",
-        "pg_visibility",
-        "pgrowlocks",
-        "pgstattuple",
-        "plpgsql",
-        "seg",
-        "spi",
-        "sslinfo",
-        # Foreign data wrappers
-        "postgres_fdw",
-        "dblink",
-        "mysql_fdw",
-        "mongo_fdw",
-        "tds_fdw",
-        "oracle_fdw",
-        # Popular extensions
-        "postgis",
-        "pgrouting",
-        "timescaledb",
-        "pg_partman",
-        "orafce",
-        "pgaudit",
-        "pgtap",
-        "pgsphere",
-        "pg_qualstats",
-        "pg_hint_plan",
-        "auto_explain",
-        "pg_wait_sampling",
-        "plv8",
-        "pg_stat_monitor",
-        "pg_cron",
-        "pglogical",
-        "pgq",
-        "pgpool_adm",
-        "pg_fuzzystrmatch",
-        "pg_bigm",
-        "pgvector",
-        "rum",
-        "zhparser",
-        "ip4r",
-        "chkpass",
-        "tsvector2",
-        "pg_stat_kcache",
-        "wal2json",
-        "pg_repack",
-        # Programming languages
-        "plperl",
-        "plperlu",
-        "plpython3u",
-        "plpython",
-        "pltcl",
-        "pltclu",
-        "pljava",
-        "plrust",
-        # AWS RDS extensions
-        "aws_commons",
-        "aws_s3",
-        # Supabase extensions
-        "h3",
-        "pg_graphql",
-        "pg_net",
-        "pgjwt",
-        "moddatetime",
-        # Additional data types
-        "age",
-        "semver",
-        "rdkit",
-        "vector",
-        # Distributed PostgreSQL
-        "citus",
-        # Other validated extensions
-        "pg_tle",
-        "pg_roaringbitmap",
-        "pg_ivm",
-        "pg_rational",
-        "pg_partman_bgw",
-        "q3c",
-        "pg_track_settings",
-        "pg_variables",
-        "pg_walinspect",
-        "pgmq",
-        "address_standardizer",
-        "address_standardizer_data_us",
-        "postgis_raster",
-        "postgis_sfcgal",
-        "postgis_tiger_geocoder",
-        "postgis_topology",
     }
 
     def __init__(self, sql_driver: SqlDriver, timeout: float | None = None):
@@ -886,7 +729,7 @@ class SafeSqlDriver(SqlDriver):
         self.sql_driver = sql_driver
         self.timeout = timeout
 
-    def _validate_node(self, node: Node) -> None:
+    def _validate_node(self, node: Node, fields: RestrictedFields) -> None:
         """Recursively validate a node and all its children"""
         # Check if node type is allowed
         if not isinstance(node, tuple(self.ALLOWED_NODE_TYPES)):
@@ -913,14 +756,27 @@ class SafeSqlDriver(SqlDriver):
             name_parts = node.funcname or ()
             if any(not isinstance(part, String) for part in name_parts):
                 raise ValueError("Invalid function name")
-            func_name = ".".join(
+            parts = tuple(
                 str(part.sval) for part in name_parts if isinstance(part, String)
-            ).lower()
-            # Strip pg_catalog schema if present
-            match = self.PG_CATALOG_PATTERN.match(func_name)
-            unqualified_name = match.group(1) if match else func_name
-            if unqualified_name not in self.ALLOWED_FUNCTIONS:
-                raise ValueError(f"Function {func_name} is not allowed")
+            )
+            if len(parts) == 2 and parts[0] == "pg_catalog":
+                parts = parts[1:]
+            if (
+                any("." in part for part in parts)
+                or ".".join(parts) not in self.ALLOWED_FUNCTIONS
+            ):
+                raise ValueError(f"Function {'.'.join(parts)} is not allowed")
+
+        if isinstance(node, A_Indirection):
+            for item in node.indirection or ():
+                if isinstance(item, String) and item.sval not in self.ALLOWED_FUNCTIONS:
+                    fields.fields.add(str(item.sval))
+        if isinstance(node, ColumnRef) and node.fields and len(node.fields) >= 2:
+            last = node.fields[-1]
+            if isinstance(last, String) and last.sval not in self.ALLOWED_FUNCTIONS:
+                fields.columns.add(str(last.sval))
+        if isinstance(node, RangeFunction):
+            fields.has_range_function = True
 
         # Reject SELECT statements with locking clauses
         if isinstance(node, SelectStmt) and getattr(node, "lockingClause", None):
@@ -931,11 +787,6 @@ class SafeSqlDriver(SqlDriver):
             for option in node.options or []:
                 if isinstance(option, DefElem) and option.defname == "analyze":
                     raise ValueError("EXPLAIN ANALYZE is not supported")
-
-        # Reject CREATE EXTENSION statements
-        if isinstance(node, CreateExtensionStmt):
-            if node.extname not in self.ALLOWED_EXTENSIONS:
-                raise ValueError(f"CREATE EXTENSION {node.extname} is not supported")
 
         # Recursively validate all attributes that might be nodes
         for attr_name in node:
@@ -949,15 +800,15 @@ class SafeSqlDriver(SqlDriver):
                 # Skip attributes that don't exist (this is normal in pglast)
                 continue
 
-            self._validate_child(attr)
+            self._validate_child(attr, fields)
 
-    def _validate_child(self, child: object) -> None:
+    def _validate_child(self, child: object, fields: RestrictedFields) -> None:
         if isinstance(child, Node):
-            self._validate_node(child)
+            self._validate_node(child, fields)
         elif isinstance(child, list | tuple):
             # RangeFunction.functions stores calls and column definitions in pairs.
             for item in child:
-                self._validate_child(item)
+                self._validate_child(item, fields)
 
     @staticmethod
     def _normalize_placeholders(query: str) -> str:
@@ -975,81 +826,57 @@ class SafeSqlDriver(SqlDriver):
                 i += 1
         return "".join(result)
 
-    def _validate(self, query: str) -> None:
-        """Validate query is safe to execute"""
+    def _validate(
+        self, query: str, fields: RestrictedFields | None = None
+    ) -> RestrictedFields:
+        if fields is None:
+            fields = RestrictedFields()
         try:
-            # Convert %s placeholders to $N for pglast compatibility
-            parseable_query = self._normalize_placeholders(query)
-            # Parse the SQL using pglast
-            parsed = pglast.parse_sql(parseable_query)
-            # Pretty print the parsed SQL for debugging
-            # print("Parsed SQL:")
-            # import pprint
-            # pprint.pprint(parsed)
-
-            # Validate each statement
-            try:
-                for stmt in parsed:
-                    if isinstance(stmt, RawStmt):
-                        # Check if the inner statement type is allowed
-                        if not isinstance(stmt.stmt, tuple(self.ALLOWED_STMT_TYPES)):
-                            raise ValueError(
-                                "Only SELECT, ANALYZE, VACUUM, EXPLAIN, SHOW and other "
-                                "read-only statements are allowed. "
-                                "Received raw statement: " + str(stmt.stmt)
-                            )
-                    else:
-                        if not isinstance(stmt, tuple(self.ALLOWED_STMT_TYPES)):
-                            raise ValueError(
-                                "Only SELECT, ANALYZE, VACUUM, EXPLAIN, SHOW and other "
-                                "read-only statements are allowed. Received: "
-                                + str(stmt)
-                            )
-                    self._validate_node(stmt)
-            except Exception as e:
-                raise ValueError(f"Error validating query: {query}") from e
-
-        except pglast.parser.ParseError as e:
-            raise ValueError("Failed to parse SQL statement") from e
+            for stmt in pglast.parse_sql(query):
+                if (
+                    not isinstance(stmt, RawStmt)
+                    or type(stmt.stmt) not in self.ALLOWED_STMT_TYPES
+                ):
+                    raise ValueError(
+                        "Restricted SQL supports SELECT, EXPLAIN SELECT and SHOW"
+                    )
+                self._validate_node(stmt, fields)
+        except pglast.parser.ParseError as exc:
+            raise ValueError("Failed to parse SQL statement") from exc
+        except ValueError as exc:
+            raise ValueError("Error validating query") from exc
+        return fields
 
     async def execute_query(
         self,
         query: LiteralString,
         params: list[Any] | None = None,
-        force_readonly: bool = True,  # do not use value passed in
+        force_readonly: bool = True,  # Always enforced by this wrapper.
+        *,
+        restricted_fields: RestrictedFields | None = None,
     ) -> list[SqlDriver.RowResult] | None:
         """Execute a query after validating it is safe"""
-        self._validate(query)
-
-        # NOTE: Always force readonly=True in SafeSqlDriver
-        # regardless of what was passed
-        if self.timeout:
-            try:
-                async with asyncio.timeout(self.timeout):
+        fields = self._validate(
+            self._normalize_placeholders(query) if params else query, restricted_fields
+        )
+        try:
+            async with asyncio.timeout(self.timeout or None):
+                tagged: LiteralString = f"/* enterprisedb */ {query}"
+                if fields.fields or fields.columns:
                     return await self.sql_driver.execute_query(
-                        f"/* enterprisedb */ {query}",
+                        tagged,
                         params=params,
                         force_readonly=True,
+                        restricted_fields=fields,
                     )
-            except TimeoutError as e:
-                logger.warning(
-                    f"Query execution timed out after {self.timeout} seconds: "
-                    f"{query[:100]}..."
+                return await self.sql_driver.execute_query(
+                    tagged, params=params, force_readonly=True
                 )
-                raise ValueError(
-                    f"Query execution timed out after {self.timeout} seconds in "
-                    "restricted mode. "
-                    "Consider simplifying your query or increasing the timeout."
-                ) from e
-            except Exception as e:
-                logger.error(f"Error executing query: {e}")
-                raise
-        else:
-            return await self.sql_driver.execute_query(
-                f"/* enterprisedb */ {query}",
-                params=params,
-                force_readonly=True,
-            )
+        except TimeoutError as exc:
+            raise ValueError(
+                f"Query execution timed out after {self.timeout} seconds "
+                "in restricted mode."
+            ) from exc
 
     @staticmethod
     def sql_to_query(sql: Composable) -> str:
@@ -1079,7 +906,12 @@ class SafeSqlDriver(SqlDriver):
 
     # Public validation method (wraps internal protected method)
     def validate_sql(self, query: str) -> None:
-        self._validate(query)
+        """Validate offline only when the AST suffices to decide."""
+        fields = self._validate(query)
+        if fields.fields or fields.columns:
+            raise ValueError(
+                "Field references require a database catalog check during execution"
+            )
 
 
 # --- Metadata helpers ----------------------------------------------------
@@ -1104,6 +936,8 @@ def _quote_comment(text: str | None) -> str:
     """
     if text is None:
         return "NULL"
+    if "\\" in text:
+        return "E'" + text.replace("\\", "\\\\").replace("'", "''") + "'"
     return "'" + text.replace("'", "''") + "'"
 
 
@@ -1164,7 +998,9 @@ async def execute_comment_on(
             raise ValueError("COMMENT ON is not permitted in restricted mode")
         # Build sanitized validation query with empty literal to validate structure
         sanitized_query = f"COMMENT ON {normalized_kind} {qualified} IS ''"
-        sql_driver.validate_sql(sanitized_query)
+        statements = pglast.parse_sql(sanitized_query)
+        if len(statements) != 1 or not isinstance(statements[0].stmt, CommentStmt):
+            raise ValueError("Invalid metadata comment")
         underlying = sql_driver.sql_driver
         comment_info = "NULL" if comment is None else f"length={len(comment)}"
         logger.info(

@@ -2,7 +2,7 @@
 
 The candidate is a PostgreSQL client. Operator compatibility here covers a client connecting to an operator-managed database Service with the application Secret and the operator-issued CA. It does not grant the MCP server Kubernetes API permissions.
 
-## Compatibility evidence, 2026-12-08
+## Compatibility evidence for the initial candidate image, 2026-12-08
 
 | Environment | Database releases exercised | Result |
 | --- | --- | --- |
@@ -15,19 +15,12 @@ Run the protocol test in a candidate container by mounting `tests/release/operat
 
 [PostgreSQL release policy](https://www.postgresql.org/support/versioning/) · [CloudNativePG releases](https://cloudnative-pg.io/releases/) · [EDB operator release notes](https://www.enterprisedb.com/docs/postgres_for_kubernetes/latest/rel_notes/1_30_2_rel_notes/)
 
-## RHACS review
+## Container vulnerability scan
 
-The linux/amd64 image uses Red Hat UBI 10 Micro. The build installs runtime RPMs from UBI repositories and preserves the RPM database for Scanner V4. Grype 0.122.1 compared the baseline and candidate on December 8 using the same vulnerability database. Package findings fell from 428 to 142 (196 to 101 distinct vulnerability IDs). Critical findings fell from 3 to 0 and High findings from 110 to 6. The candidate had 94 Medium and 42 Low findings. Its 6 High matches came from Red Hat’s RHEL 10 feed across expat, libpq, openssl-libs and python3-pip-wheel. Grype listed no fixed version for any candidate finding (139 not fixed, 3 marked won’t fix). Reassess the image as vendor advisories change.
+The linux/amd64 image uses Red Hat UBI 10 Micro. The build installs runtime RPMs from UBI repositories and preserves the RPM database for vulnerability scanners. Grype 0.122.1 compared the baseline and candidate on December 8 using the same vulnerability database. Package findings fell from 428 to 142 (196 to 101 distinct vulnerability IDs). Critical findings fell from 3 to 0 and High findings from 110 to 6. The candidate had 94 Medium and 42 Low findings. Its 6 High matches came from Red Hat’s RHEL 10 feed across expat, libpq, openssl-libs and python3-pip-wheel. Grype listed no fixed version for any candidate finding (139 not fixed, 3 marked won’t fix). Reassess the image as vendor advisories change.
 
-Trivy 0.77.0 reported zero matches on the earlier UBI 10 Minimal build. This missed affected RHEL 10 packages. For example, Red Hat lists OpenSSL as affected by CVE-2026-107494. Use the vendor-aware Grype results for local triage. [Red Hat CVE record](https://access.redhat.com/security/cve/CVE-2026-107494) The work-side approval requires the same image in a registry accessible to Central.
+Trivy 0.77.0 reported zero matches on the earlier UBI 10 Minimal build. This missed affected RHEL 10 packages. For example, Red Hat lists OpenSSL as affected by CVE-2026-107494. Use the vendor-aware Grype results for local triage. [Red Hat CVE record](https://access.redhat.com/security/cve/CVE-2026-107494)
 
-With the organization's authenticated roxctl environment and the candidate reference in `IMAGE` (including its registry manifest digest), retain both outputs and the policy check exit status. Rebuilding or promoting a different image requires a new scan.
+## Restricted SQL follow-up
 
-```sh
-roxctl image scan --force --image "$IMAGE" --output json > rhacs-scan.json
-roxctl image check --image "$IMAGE" --output json > rhacs-policy.json
-```
-
-Record the registry digest, Central/Scanner version, scan date, any policy violations and the team's disposition alongside the SBOM. Review restricted-mode SQL hardening tasks in fork issue #1 separately from dependency CVEs.
-
-[Red Hat image scan and policy checks](https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_security_for_kubernetes/4.3/html/roxctl_cli/checking-policy-compliance-1)
+CVE-2026-85620 covers function validation in the FROM clause of the original Postgres MCP Pro. PG Airman already recursively validates those parser nodes. The follow-up tightens the SQL statement and function allowlists, checks ambiguous field references against the function catalog, and applies UTF-8 and standard SQL string parsing within each restricted read-only transaction. The dedicated metadata comment tool retains its existing opt-in or opt-out setting. The compatibility and scan results above describe the earlier image.

@@ -13,7 +13,7 @@ FROM registry.access.redhat.com/ubi10/ubi-micro@sha256:2ad0f98cb13160c4773c945ef
 FROM ${PYTHON_IMAGE} AS runtime-root
 USER 0
 COPY --from=micro / /runtime/
-# Install and update RPMs in the micro root, retaining its RPM database for RHACS.
+# Install and update RPMs in the micro root, retaining its RPM database for vulnerability scanners.
 RUN set -- --installroot=/runtime --releasever=10 --noplugins \
       --config=/etc/dnf/dnf.conf --setopt=cachedir=/var/cache/dnf \
       --setopt=reposdir=/etc/yum.repos.d --setopt=varsdir=/etc/dnf/vars \

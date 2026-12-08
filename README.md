@@ -185,6 +185,8 @@ Pg Airman MCP supports multiple *access modes* to give you control over the oper
 
 To use restricted mode, replace `--access-mode=unrestricted` with `--access-mode=restricted` in the configuration examples above.
 
+Restricted SQL accepts validated `SELECT`, `EXPLAIN SELECT` and `SHOW` statements. Install extensions and perform database maintenance separately. PostgreSQL can interpret some field references as function calls. The server checks ambiguous names against the function catalog on the connection that runs the query. An ambiguous reference can be rejected even when the intended column exists. Use a least-privileged database role and limit who can create functions, operators and casts in schemas that role uses.
+
 ### Safe Metadata Writes (Allowlist)
 
 In restricted mode the server enforces read-only execution for regular queries via `SafeSqlDriver`. Some lightweight metadata operations can be explicitly allowed through a controlled **safe metadata allowlist**. Currently only `COMMENT ON` statements are supported via the `add_comment_to_object` tool.

@@ -3,7 +3,7 @@
 import contextvars
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, LiteralString
 from urllib.parse import urlparse, urlunparse
 
@@ -60,6 +60,45 @@ def obfuscate_password(text: str | None) -> str | None:
     text = re.sub(dsn_double_quote, r"\1****\3", text)
 
     return text
+
+
+class RestrictedFieldError(ValueError):
+    """A field reference conflicts with the restricted SQL policy."""
+
+
+@dataclass
+class RestrictedFields:
+    """Possible implicit function names collected during restricted SQL validation."""
+
+    fields: set[str] = field(default_factory=set)
+    columns: set[str] = field(default_factory=set)
+    has_range_function: bool = False
+
+    async def check(self, cursor) -> None:
+        # PostgreSQL may interpret a field name as a one-argument function.
+        # For table aliases only composite, domain or polymorphic inputs matter.
+        names = self.fields | self.columns
+        if any(not name.isascii() and len(name.encode()) >= 60 for name in names):
+            raise RestrictedFieldError(
+                "Cannot safely resolve a long non-ASCII field name"
+            )
+        any_type = names if self.has_range_function else self.fields
+        await cursor.execute(
+            """
+            SELECT p.proname FROM pg_catalog.pg_proc AS p
+            JOIN pg_catalog.pg_type AS t ON t.oid = p.proargtypes[0]
+            WHERE p.proname = ANY(%s::pg_catalog.name[])
+              AND (p.proname = ANY(%s::pg_catalog.name[])
+                   OR t.typtype IN ('c','d','p') OR p.provariadic <> 0)
+              AND (p.pronargs - p.pronargdefaults <= 1 OR p.provariadic <> 0)
+            LIMIT 1
+            """,
+            (sorted(names), sorted(any_type)),
+        )
+        if await cursor.fetchone() is not None:
+            raise RestrictedFieldError(
+                "Restricted field reference conflicts with a non-allowlisted function"
+            )
 
 
 class DbConnPool:
@@ -196,6 +235,8 @@ class SqlDriver:
         query: LiteralString,
         params: list[Any] | None = None,
         force_readonly: bool = False,
+        *,
+        restricted_fields: RestrictedFields | None = None,
     ) -> list[RowResult] | None:
         """
         Execute a query and return results.
@@ -220,13 +261,23 @@ class SqlDriver:
                 pool = await self.conn.pool_connect()
                 async with pool.connection() as connection:
                     return await self._execute_with_connection(
-                        connection, query, params, force_readonly=force_readonly
+                        connection,
+                        query,
+                        params,
+                        force_readonly=force_readonly,
+                        restricted_fields=restricted_fields,
                     )
             else:
                 # Direct connection approach
                 return await self._execute_with_connection(
-                    self.conn, query, params, force_readonly=force_readonly
+                    self.conn,
+                    query,
+                    params,
+                    force_readonly=force_readonly,
+                    restricted_fields=restricted_fields,
                 )
+        except RestrictedFieldError:
+            raise
         except Exception as e:
             # Mark pool as invalid if there was a connection issue
             if self.conn and self.is_pool:
@@ -238,7 +289,7 @@ class SqlDriver:
             raise e
 
     async def _execute_with_connection(
-        self, connection, query, params, force_readonly
+        self, connection, query, params, force_readonly, restricted_fields=None
     ) -> list[RowResult] | None:
         """Execute query with the given connection."""
         transaction_started = False
@@ -263,6 +314,10 @@ class SqlDriver:
                 if force_readonly:
                     await cursor.execute("BEGIN TRANSACTION READ ONLY")
                     transaction_started = True
+                    await cursor.execute("SET LOCAL standard_conforming_strings = on")
+                    await cursor.execute("SET LOCAL client_encoding = 'UTF8'")
+                    if restricted_fields is not None:
+                        await restricted_fields.check(cursor)
 
                 if params:
                     await cursor.execute(query, params)

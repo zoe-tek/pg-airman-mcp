@@ -1,4 +1,4 @@
-from unittest.mock import AsyncMock, Mock, call
+from unittest.mock import ANY, AsyncMock, Mock, call
 
 import pytest
 import pytest_asyncio
@@ -6,6 +6,7 @@ from pglast.ast import FuncCall, RangeFunction, String
 from psycopg.sql import SQL, Literal
 
 from pg_airman_mcp.sql import SafeSqlDriver, SqlDriver
+from pg_airman_mcp.sql.sql_driver import RestrictedFields
 
 
 @pytest_asyncio.fixture
@@ -45,7 +46,7 @@ def test_nested_function_requires_allowlist_entry(safe_driver):
     with pytest.raises(
         ValueError, match="Function unlisted_test_function is not allowed"
     ):
-        safe_driver._validate_node(node)
+        safe_driver._validate_node(node, RestrictedFields())
 
 
 @pytest.mark.asyncio
@@ -70,7 +71,10 @@ async def test_select_with_join(safe_driver, mock_sql_driver):
     """
     await safe_driver.execute_query(query)
     mock_sql_driver.execute_query.assert_awaited_once_with(
-        "/* enterprisedb */ " + query, params=None, force_readonly=True
+        "/* enterprisedb */ " + query,
+        params=None,
+        force_readonly=True,
+        restricted_fields=ANY,
     )
 
 
@@ -377,7 +381,10 @@ async def test_complex_index_metadata_select(safe_driver, mock_sql_driver):
     HAVING COUNT(array_agg(attname)) > 1"""
     await safe_driver.execute_query(query)
     mock_sql_driver.execute_query.assert_awaited_once_with(
-        "/* enterprisedb */ " + query, params=None, force_readonly=True
+        "/* enterprisedb */ " + query,
+        params=None,
+        force_readonly=True,
+        restricted_fields=ANY,
     )
 
 
@@ -487,10 +494,13 @@ async def test_complex_security_privilege_queries(safe_driver, mock_sql_driver):
         """,  # noqa: E501
     ]
 
-    for query in queries:
+    for index, query in enumerate(queries):
         await safe_driver.execute_query(query)
         mock_sql_driver.execute_query.assert_awaited_with(
-            "/* enterprisedb */ " + query, params=None, force_readonly=True
+            "/* enterprisedb */ " + query,
+            params=None,
+            force_readonly=True,
+            **({"restricted_fields": ANY} if index else {}),
         )
 
 
@@ -520,10 +530,13 @@ async def test_security_privilege_functions_with_subqueries(
         """,
     ]
 
-    for query in queries:
+    for index, query in enumerate(queries):
         await safe_driver.execute_query(query)
         mock_sql_driver.execute_query.assert_awaited_with(
-            "/* enterprisedb */ " + query, params=None, force_readonly=True
+            "/* enterprisedb */ " + query,
+            params=None,
+            force_readonly=True,
+            **({"restricted_fields": ANY} if index else {}),
         )
 
 
@@ -706,11 +719,33 @@ async def test_extension_check_query(safe_driver, mock_sql_driver):
 
 @pytest.mark.asyncio
 async def test_create_extension_query(safe_driver, mock_sql_driver):
-    """Test that CREATE EXTENSION queries are allowed"""
-    query = "CREATE EXTENSION IF NOT EXISTS hypopg"
-    await safe_driver.execute_query(query)
-    mock_sql_driver.execute_query.assert_awaited_once_with(
-        "/* enterprisedb */ " + query, params=None, force_readonly=True
+    with pytest.raises(ValueError, match="Error validating query"):
+        await safe_driver.execute_query("CREATE EXTENSION IF NOT EXISTS hypopg")
+    mock_sql_driver.execute_query.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_restricted_field_catalog_check(safe_driver, mock_sql_driver):
+    await safe_driver.execute_query("SELECT p.label FROM products AS p")
+    fields = mock_sql_driver.execute_query.await_args.kwargs["restricted_fields"]
+    assert fields.columns == {"label"}
+    cursor = AsyncMock()
+    cursor.fetchone.return_value = None
+    await fields.check(cursor)
+    cursor.fetchone.return_value = {"proname": "label"}
+    with pytest.raises(ValueError, match="field reference conflicts"):
+        await fields.check(cursor)
+
+
+def test_offline_validation_requires_catalog_for_qualified_fields(safe_driver):
+    safe_driver.validate_sql("SELECT 1")
+    with pytest.raises(ValueError, match="catalog check"):
+        safe_driver.validate_sql("SELECT p.label FROM products AS p")
+
+
+def test_restricted_function_policy():
+    assert {"ts_stat", "ts_rewrite", "setseed"}.isdisjoint(
+        SafeSqlDriver.ALLOWED_FUNCTIONS
     )
 
 
